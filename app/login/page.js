@@ -1,19 +1,21 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LockKeyhole, Eye, EyeOff, Loader2 } from "lucide-react";
+import { LockKeyhole, Eye, EyeOff, Loader2, ArrowLeft } from "lucide-react";
 import { supabase, supabaseReady } from "@/lib/supabase";
 import { useAuth } from "@/components/AuthProvider";
 
-function friendly(err) {
+function friendly(err, action) {
   const m = (err?.message || "").toLowerCase();
   if (m.includes("invalid login") || m.includes("invalid credentials"))
-    return "Mobile number or password is incorrect.";
+    return "Mobile number or password is incorrect. No password yet? Log in with OTP instead.";
   if (m.includes("rate") || m.includes("too many") || m.includes("security purposes"))
     return "Too many attempts. Please wait a minute and try again.";
-  if (m.includes("fetch") || m.includes("network"))
-    return "Network problem. Check your internet and try again.";
-  return "Could not log in. Please try again.";
+  if (m.includes("expired") || m.includes("invalid") || m.includes("token"))
+    return "That code is incorrect or has expired. Check it or request a new one.";
+  if (m.includes("fetch") || m.includes("network")) return "Network problem. Check your internet and try again.";
+  return action === "send" ? "Could not send the OTP. Please try again." : "Something went wrong. Please try again.";
 }
 
 const inputCls =
@@ -22,25 +24,67 @@ const inputCls =
 export default function LoginPage() {
   const router = useRouter();
   const { user, loading } = useAuth();
+  const [mode, setMode] = useState("otp");
+  const [step, setStep] = useState("phone");
   const [phone, setPhone] = useState("");
+  const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [cooldown, setCooldown] = useState(0);
 
   useEffect(() => {
     if (!loading && user) router.replace("/dashboard/");
   }, [loading, user, router]);
 
-  async function submit(e) {
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  const fullPhone = `+91${phone}`;
+  const switchMode = (m) => { setMode(m); setStep("phone"); setError(""); setOtp(""); };
+
+  function phoneProblem() {
+    if (!supabaseReady) return "The website is not connected to the database yet.";
+    if (!/^[6-9]\d{9}$/.test(phone)) return "Enter a valid 10-digit Indian mobile number.";
+    return "";
+  }
+
+  async function sendOtp(e) {
+    e?.preventDefault();
+    setError("");
+    const p = phoneProblem();
+    if (p) return setError(p);
+    setBusy(true);
+    const { error: err } = await supabase.auth.signInWithOtp({ phone: fullPhone, options: { shouldCreateUser: true } });
+    setBusy(false);
+    if (err) return setError(friendly(err, "send"));
+    setStep("code");
+    setOtp("");
+    setCooldown(30);
+  }
+
+  async function verifyOtp(e) {
     e.preventDefault();
     setError("");
-    if (!supabaseReady) return setError("The website is not connected to Supabase yet (settings missing).");
-    if (!/^[6-9]\d{9}$/.test(phone)) return setError("Enter a valid 10-digit Indian mobile number.");
+    if (!/^\d{6}$/.test(otp)) return setError("Enter the 6-digit code.");
+    setBusy(true);
+    const { error: err } = await supabase.auth.verifyOtp({ phone: fullPhone, token: otp, type: "sms" });
+    if (err) { setBusy(false); return setError(friendly(err, "verify")); }
+  }
+
+  async function passwordLogin(e) {
+    e.preventDefault();
+    setError("");
+    const p = phoneProblem();
+    if (p) return setError(p);
     if (!password) return setError("Enter your password.");
     setBusy(true);
-    const { error: err } = await supabase.auth.signInWithPassword({ phone: `+91${phone}`, password });
-    if (err) { setBusy(false); setError(friendly(err)); }
+    const { error: err } = await supabase.auth.signInWithPassword({ phone: fullPhone, password });
+    if (err) { setBusy(false); setError(friendly(err, "login")); }
   }
 
   return (
@@ -50,39 +94,89 @@ export default function LoginPage() {
           <span className="rounded-xl bg-brand-600 p-3 text-white"><LockKeyhole className="h-6 w-6" /></span>
           <div>
             <h1 className="text-2xl font-extrabold">Student Login</h1>
-            <p className="text-sm text-slate-500">Mobile number and password</p>
+            <p className="text-sm text-slate-500">New here? Just enter your mobile number.</p>
           </div>
         </div>
 
-        <form onSubmit={submit} className="space-y-4">
-          <div>
-            <label className="mb-1 block text-sm font-semibold">Mobile number</label>
-            <div className="flex items-center gap-2">
-              <span className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-lg">+91</span>
-              <input className={inputCls} inputMode="numeric" maxLength={10} placeholder="10-digit number"
-                value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))} />
+        <div className="mb-5 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
+          {[["otp", "Login with OTP"], ["password", "Login with password"]].map(([key, label]) => (
+            <button key={key} type="button" onClick={() => switchMode(key)}
+              className={`rounded-lg px-3 py-2 text-sm font-semibold ${mode === key ? "bg-white text-brand-600 shadow" : "text-slate-500"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {mode === "otp" && step === "phone" && (
+          <form onSubmit={sendOtp} className="space-y-4">
+            <div>
+              <label className="mb-1 block text-sm font-semibold">Mobile number</label>
+              <div className="flex items-center gap-2">
+                <span className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-lg">+91</span>
+                <input className={inputCls} inputMode="numeric" maxLength={10} placeholder="10-digit number"
+                  value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))} />
+              </div>
             </div>
-          </div>
-          <div>
-            <label className="mb-1 block text-sm font-semibold">Password</label>
-            <div className="relative">
-              <input className={`${inputCls} pr-12`} type={show ? "text" : "password"} value={password}
-                onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
-              <button type="button" onClick={() => setShow(!show)} aria-label="Show or hide password"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500">
-                {show ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+            {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+            <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-60">
+              {busy ? <><Loader2 className="h-5 w-5 animate-spin" /> Sending…</> : "Send OTP"}
+            </button>
+            <p className="text-center text-xs text-slate-500">We will text you a 6-digit code. Your account is created automatically the first time.</p>
+          </form>
+        )}
+
+        {mode === "otp" && step === "code" && (
+          <form onSubmit={verifyOtp} className="space-y-4">
+            <p className="text-sm text-slate-600">Code sent to <b>+91 {phone}</b></p>
+            <input className={`${inputCls} text-center tracking-[0.5em]`} inputMode="numeric" maxLength={6} placeholder="••••••"
+              value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} autoFocus autoComplete="one-time-code" />
+            <p className="text-xs text-slate-500">The code expires after 5 minutes.</p>
+            {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+            <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-60">
+              {busy ? <><Loader2 className="h-5 w-5 animate-spin" /> Verifying…</> : "Verify and continue"}
+            </button>
+            <div className="flex items-center justify-between text-sm">
+              <button type="button" onClick={() => { setStep("phone"); setError(""); }} className="flex items-center gap-1 font-semibold text-slate-600">
+                <ArrowLeft className="h-4 w-4" /> Change number
+              </button>
+              <button type="button" disabled={cooldown > 0 || busy} onClick={sendOtp} className="font-semibold text-brand-600 disabled:text-slate-400">
+                {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend OTP"}
               </button>
             </div>
-          </div>
-          {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-          <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-60">
-            {busy ? <><Loader2 className="h-5 w-5 animate-spin" /> Logging in…</> : "Login"}
-          </button>
-        </form>
+          </form>
+        )}
 
-        <p className="mt-5 rounded-xl bg-slate-50 p-3 text-center text-xs text-slate-500">
-          Accounts are created by the institute after admission. Don't have one yet? Apply through the Admission form.
-          Forgot your password? Contact the institute.
+        {mode === "password" && (
+          <form onSubmit={passwordLogin} className="space-y-4">
+            <div>
+              <label className="mb-1 block text-sm font-semibold">Mobile number</label>
+              <div className="flex items-center gap-2">
+                <span className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-lg">+91</span>
+                <input className={inputCls} inputMode="numeric" maxLength={10} placeholder="10-digit number"
+                  value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))} />
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-semibold">Password</label>
+              <div className="relative">
+                <input className={`${inputCls} pr-12`} type={show ? "text" : "password"} value={password}
+                  onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+                <button type="button" onClick={() => setShow(!show)} aria-label="Show or hide password"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500">
+                  {show ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                </button>
+              </div>
+            </div>
+            {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+            <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-60">
+              {busy ? <><Loader2 className="h-5 w-5 animate-spin" /> Logging in…</> : "Login"}
+            </button>
+            <p className="text-center text-xs text-slate-500">Forgot your password? Log in with OTP, then create a new one in Settings.</p>
+          </form>
+        )}
+
+        <p className="mt-5 text-center text-xs text-slate-400">
+          By continuing you agree to our <Link href="/privacy/" className="font-semibold text-brand-600">Privacy Policy</Link>.
         </p>
       </div>
     </main>
