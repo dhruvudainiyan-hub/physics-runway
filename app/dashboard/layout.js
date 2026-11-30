@@ -2,7 +2,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
-import { LayoutDashboard, BookOpen, FileText, ClipboardList, Megaphone, TrendingUp, User, Settings, LogOut, Loader2 } from "lucide-react";
+import { LayoutDashboard, BookOpen, FileText, ClipboardList, Megaphone, TrendingUp, User, Settings, Library, LogOut, Loader2 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 
 const items = [
@@ -12,6 +12,7 @@ const items = [
   { label: "Assignments", href: "/dashboard/assignments/", Icon: ClipboardList },
   { label: "Announcements", href: "/dashboard/announcements/", Icon: Megaphone },
   { label: "My Progress", href: "/dashboard/progress/", Icon: TrendingUp },
+  { label: "Free Resources", href: "/free-resources/", Icon: Library },
   { label: "My Profile", href: "/dashboard/profile/", Icon: User },
   { label: "Settings", href: "/dashboard/settings/", Icon: Settings },
 ];
@@ -20,14 +21,16 @@ export default function DashboardLayout({ children }) {
   const router = useRouter();
   const pathname = usePathname() || "";
   const { user, profile, loading, signOut } = useAuth();
+  const needsWelcome = Boolean(profile && !profile.full_name);
 
   useEffect(() => {
     if (loading) return;
     if (!user) router.replace("/login/");
     else if (profile?.role === "admin") router.replace("/admin/");
-  }, [loading, user, profile, router]);
+    else if (needsWelcome) router.replace("/welcome/");
+  }, [loading, user, profile, needsWelcome, router]);
 
-  if (loading || !user || profile?.role === "admin") {
+  if (loading || !user || profile?.role === "admin" || needsWelcome) {
     return <div className="flex min-h-[60vh] items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-brand-600" /></div>;
   }
 
@@ -40,7 +43,7 @@ export default function DashboardLayout({ children }) {
 
   return (
     <div className="min-h-[80vh] bg-slate-50">
-        <div className="container-page grid grid-cols-1 gap-6 py-6 lg:grid-cols-[250px_1fr]">
+      <div className="container-page grid grid-cols-1 gap-6 py-6 lg:grid-cols-[250px_1fr]">
         <aside className="min-w-0">
           <div className="mb-3 hidden rounded-2xl bg-white p-4 shadow-sm lg:block">
             <p className="truncate font-bold text-navy-900">{profile?.full_name || "Student"}</p>
