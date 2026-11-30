@@ -1,24 +1,34 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Download, FileText, Presentation, FileQuestion, FileCheck, Video, ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Download, FileText, Presentation, FileQuestion, FileCheck, Video, ChevronLeft, ChevronRight, ExternalLink, Lock, Loader2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { useAuth } from "@/components/AuthProvider";
 import { Loading, ErrorBox } from "@/components/DashUI";
-import { freeCategories, youtubeId } from "@/lib/freeResources";
+import { freeCategories, youtubeId, FREE_LIMIT, PRICE_PER_FILE } from "@/lib/freeResources";
+import { setNext } from "@/lib/nextRedirect";
 
 const items = [
-  { col: "notes_path", label: "Notes", Icon: FileText },
-  { col: "ppt_path", label: "PPT", Icon: Presentation },
-  { col: "questions_path", label: "Chapter Questions", Icon: FileQuestion },
-  { col: "answers_path", label: "Answers", Icon: FileCheck },
+  { kind: "notes", col: "notes_path", label: "Notes", Icon: FileText },
+  { kind: "ppt", col: "ppt_path", label: "PPT", Icon: Presentation },
+  { kind: "questions", col: "questions_path", label: "Chapter Questions", Icon: FileQuestion },
+  { kind: "answers", col: "answers_path", label: "Answers", Icon: FileCheck },
 ];
 
 export default function ChapterResources({ category, chapter }) {
+  const router = useRouter();
+  const { user, profile } = useAuth();
+  const isAdmin = profile?.role === "admin";
   const cat = freeCategories.find((c) => c.slug === category);
   const index = cat.chapters.findIndex((c) => c.slug === chapter);
   const prev = cat.chapters[index - 1];
   const next = cat.chapters[index + 1];
+
   const [s, setS] = useState({ loading: true, error: "", row: null });
+  const [unlocks, setUnlocks] = useState([]);
+  const [busyKind, setBusyKind] = useState("");
+  const [msg, setMsg] = useState(null);
 
   useEffect(() => {
     (async () => {
@@ -27,9 +37,45 @@ export default function ChapterResources({ category, chapter }) {
     })();
   }, [category, chapter]);
 
-  const fileUrl = (path) => supabase.storage.from("free-resources").getPublicUrl(path, { download: true }).data.publicUrl;
+  const loadUnlocks = useCallback(async () => {
+    if (!user) { setUnlocks([]); return; }
+    const { data } = await supabase.from("resource_unlocks").select("category,chapter_slug,kind,source");
+    setUnlocks(data || []);
+  }, [user]);
+
+  useEffect(() => { loadUnlocks(); }, [loadUnlocks]);
+
   const row = s.row;
   const vid = row?.video_url ? youtubeId(row.video_url) : "";
+  const freeUsed = unlocks.filter((u) => u.source === "free").length;
+  const left = Math.max(0, FREE_LIMIT - freeUsed);
+  const isUnlocked = (kind) => unlocks.some((u) => u.category === category && u.chapter_slug === chapter && u.kind === kind);
+  const here = `/free-resources/${category}/${chapter}/`;
+
+  function goLogin() {
+    setNext(here);
+    router.push("/login/");
+  }
+
+  async function download(it) {
+    setMsg(null);
+    setBusyKind(it.kind);
+    const { data, error } = await supabase.rpc("unlock_resource", { p_category: category, p_chapter: chapter, p_kind: it.kind });
+    if (error || !data) { setBusyKind(""); return setMsg({ ok: false, text: "Could not start the download. Please try again." }); }
+    if (data.status === "login_required") { setBusyKind(""); return goLogin(); }
+    if (data.status === "payment_required") {
+      setBusyKind("");
+      await loadUnlocks();
+      return setMsg({ ok: false, text: `You have used your ${FREE_LIMIT} free downloads. Each extra file costs ₹${PRICE_PER_FILE}. Online payment is opening soon.` });
+    }
+    if (data.status !== "ok" || !data.path) { setBusyKind(""); return setMsg({ ok: false, text: "This file is not available right now." }); }
+
+    const signed = await supabase.storage.from("free-resources").createSignedUrl(data.path, 60, { download: true });
+    setBusyKind("");
+    if (signed.error || !signed.data?.signedUrl) return setMsg({ ok: false, text: "Could not open the file. Please try again." });
+    await loadUnlocks();
+    window.location.href = signed.data.signedUrl;
+  }
 
   if (s.loading) return <Loading />;
 
@@ -43,38 +89,56 @@ export default function ChapterResources({ category, chapter }) {
           <div className="mt-4">
             {vid && (
               <div className="aspect-video w-full overflow-hidden rounded-2xl bg-black">
-                <iframe
-                  className="h-full w-full"
-                  src={`https://www.youtube-nocookie.com/embed/${vid}`}
-                  title="Chapter video"
-                  allow="accelerometer; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                  loading="lazy"
-                />
+                <iframe className="h-full w-full" src={`https://www.youtube-nocookie.com/embed/${vid}`} title="Chapter video"
+                  allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowFullScreen loading="lazy" />
               </div>
             )}
-            <a href={row.video_url} target="_blank" rel="noreferrer" className="btn-outline mt-3 !py-2 text-sm">
-              <ExternalLink className="h-4 w-4" /> Open video link
-            </a>
+            <a href={row.video_url} target="_blank" rel="noreferrer" className="btn-outline mt-3 !py-2 text-sm"><ExternalLink className="h-4 w-4" /> Open video link</a>
           </div>
         ) : (
           <p className="mt-3 text-sm text-slate-500">The video for this chapter is coming soon.</p>
         )}
       </div>
 
+      <div className="rounded-2xl border border-brand-100 bg-brand-50 p-4 text-sm text-navy-900">
+        {!user ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p><b>Log in with your mobile number to download.</b> You get {FREE_LIMIT} files free.</p>
+            <button onClick={goLogin} className="btn-primary !px-4 !py-2 text-sm">Log in</button>
+          </div>
+        ) : isAdmin ? (
+          <p>Admin view: downloads are unlimited and are not counted.</p>
+        ) : (
+          <p>Free downloads used: <b>{Math.min(freeUsed, FREE_LIMIT)} of {FREE_LIMIT}</b>. {left > 0 ? `${left} left.` : `Extra files cost ₹${PRICE_PER_FILE} each (online payment opening soon).`}</p>
+        )}
+      </div>
+
+      {msg && <p className={`rounded-lg p-3 text-sm ${msg.ok ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>{msg.text}</p>}
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {items.map(({ col, label, Icon }) => {
-          const path = row?.[col];
+        {items.map(({ kind, col, label, Icon }) => {
+          const has = row?.[col];
+          const unlocked = isUnlocked(kind);
+          const canGet = isAdmin || unlocked || left > 0;
           return (
-            <div key={col} className="card flex items-center justify-between gap-3 !p-4">
+            <div key={kind} className="card flex items-center justify-between gap-3 !p-4">
               <div className="flex items-center gap-3">
                 <span className="rounded-xl bg-brand-50 p-2.5 text-brand-600"><Icon className="h-5 w-5" /></span>
-                <p className="font-semibold text-navy-900">{label}</p>
+                <div>
+                  <p className="font-semibold text-navy-900">{label}</p>
+                  {user && has && !isAdmin && unlocked && <p className="text-[11px] font-semibold text-green-700">Unlocked</p>}
+                </div>
               </div>
-              {path ? (
-                <a href={fileUrl(path)} className="btn-primary !px-4 !py-2 text-sm"><Download className="h-4 w-4" /> Download</a>
-              ) : (
+              {!has ? (
                 <span className="text-xs font-semibold text-slate-400">Coming soon</span>
+              ) : !user ? (
+                <button onClick={goLogin} className="btn-outline !px-4 !py-2 text-sm"><Lock className="h-4 w-4" /> Login</button>
+              ) : canGet ? (
+                <button onClick={() => download({ kind })} disabled={busyKind === kind} className="btn-primary !px-4 !py-2 text-sm disabled:opacity-60">
+                  {busyKind === kind ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Download
+                </button>
+              ) : (
+                <span className="rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-500">₹{PRICE_PER_FILE} · soon</span>
               )}
             </div>
           );
@@ -82,13 +146,9 @@ export default function ChapterResources({ category, chapter }) {
       </div>
 
       <div className="flex items-center justify-between gap-3">
-        {prev ? (
-          <Link href={`/free-resources/${category}/${prev.slug}/`} className="btn-outline !px-4 !py-2 text-sm"><ChevronLeft className="h-4 w-4" /> Previous</Link>
-        ) : <span />}
-        {next ? (
-          <Link href={`/free-resources/${category}/${next.slug}/`} className="btn-outline !px-4 !py-2 text-sm">Next <ChevronRight className="h-4 w-4" /></Link>
-        ) : <span />}
+        {prev ? <Link href={`/free-resources/${category}/${prev.slug}/`} className="btn-outline !px-4 !py-2 text-sm"><ChevronLeft className="h-4 w-4" /> Previous</Link> : <span />}
+        {next ? <Link href={`/free-resources/${category}/${next.slug}/`} className="btn-outline !px-4 !py-2 text-sm">Next <ChevronRight className="h-4 w-4" /></Link> : <span />}
       </div>
     </div>
   );
-}
+          }
