@@ -6,7 +6,7 @@ import { useContent, safeUrl } from "@/lib/content";
 
 const cols = [
   { title: "Courses", links: [["Class 10", "/courses/class-10/"], ["Class 11", "/courses/class-11/"], ["Class 12", "/courses/class-12/"]] },
-  { title: "Institute", links: [["Our Faculty", "/faculty/"], ["About Us", "/about/"], ["Contact Us", "/contact/"], ["Privacy Policy", "/privacy/"]] },
+  { title: "Institute", links: [["Our Faculty", "/faculty/"], ["About Us", "/about/"], ["Contact Us", "/contact/"], ["Privacy Policy", "/privacy/"], ["Terms", "/terms/"], ["Refund Policy", "/refund-policy/"], ["Delivery Policy", "/delivery-policy/"]] },
   { title: "Students", links: [["Admission", "/admission/"], ["Student Login", "/login/"]] },
 ];
 
