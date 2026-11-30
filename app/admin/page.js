@@ -56,7 +56,7 @@ export default function AdminOverview() {
       </div>
       <div className="card mt-6">
         <h2 className="text-lg font-bold">Quick actions</h2>
-        <Link href="/admin/students/new/" className="btn-primary mt-3 w-full sm:w-auto"><UserPlus className="h-5 w-5" /> Create student account</Link>
+         <Link href="/admin/students/" className="btn-primary mt-3 w-full sm:w-auto"><UserPlus className="h-5 w-5" /> Manage students</Link>
         <p className="mt-3 text-xs text-slate-400">Batch, material, assignment and announcement tools are built in the next step.</p>
       </div>
     </div>
