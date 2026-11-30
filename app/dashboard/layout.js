@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { LayoutDashboard, BookOpen, FileText, ClipboardList, Megaphone, TrendingUp, User, Settings, Library, LogOut, Loader2 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { takeNext } from "@/lib/nextRedirect";
 
 const items = [
   { label: "Overview", href: "/dashboard/", Icon: LayoutDashboard },
@@ -28,6 +29,10 @@ export default function DashboardLayout({ children }) {
     if (!user) router.replace("/login/");
     else if (profile?.role === "admin") router.replace("/admin/");
     else if (needsWelcome) router.replace("/welcome/");
+    else if (profile) {
+      const n = takeNext();
+      if (n) router.replace(n);
+    }
   }, [loading, user, profile, needsWelcome, router]);
 
   if (loading || !user || profile?.role === "admin" || needsWelcome) {
