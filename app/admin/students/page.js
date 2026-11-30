@@ -1,12 +1,19 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Search, UserPlus, ChevronDown, Loader2 } from "lucide-react";
+import { Search, ChevronDown, Loader2, KeyRound, RefreshCw, Copy, Check } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { Loading, Empty, ErrorBox, fmtDate } from "@/components/DashUI";
+import { Loading, Empty, ErrorBox } from "@/components/DashUI";
 
-const inputCls = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100";
+const inputCls = "w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100";
 const today = () => new Date().toISOString().slice(0, 10);
+
+function genPassword() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+  const arr = new Uint32Array(10);
+  crypto.getRandomValues(arr);
+  return Array.from(arr, (n) => chars[n % chars.length]).join("") + "a7";
+}
 
 export default function StudentsPage() {
   const [s, setS] = useState({ loading: true, error: "", students: [], enrollments: [], batches: [] });
@@ -15,6 +22,11 @@ export default function StudentsPage() {
   const [pick, setPick] = useState({ batch: "", until: "" });
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const [pw, setPw] = useState({});
+  const [pwBusy, setPwBusy] = useState("");
+  const [pwMsg, setPwMsg] = useState(null);
+  const [pwDone, setPwDone] = useState(null);
+  const [copied, setCopied] = useState(false);
 
   const load = useCallback(async () => {
     const [p, e, b] = await Promise.all([
@@ -37,6 +49,28 @@ export default function StudentsPage() {
     await load();
   }
 
+  async function resetPassword(st) {
+    const password = (pw[st.id] || "").trim();
+    setPwMsg(null);
+    if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password))
+      return setPwMsg({ ok: false, text: "Password needs 8+ characters with a letter and a number." });
+    setPwBusy(st.id);
+    const { error: err } = await supabase.functions.invoke("reset-student-password", { body: { student_id: st.id, password } });
+    setPwBusy("");
+    if (err) {
+      let msg = "Could not reset the password.";
+      try { const j = await err.context.json(); if (j?.error) msg = j.error; } catch {}
+      return setPwMsg({ ok: false, text: msg });
+    }
+    setPwDone({ id: st.id, phone: String(st.phone || "").slice(-10), password });
+    setPw((p) => ({ ...p, [st.id]: "" }));
+  }
+
+  async function copyDetails() {
+    const text = `Physics Runway login\nMobile: ${pwDone.phone}\nNew password: ${pwDone.password}`;
+    try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch {}
+  }
+
   const list = useMemo(() => {
     const t = q.trim().toLowerCase();
     return s.students.filter((x) => !t || (x.full_name || "").toLowerCase().includes(t) || (x.phone || "").includes(t.replace(/\D/g, "") || "~"));
@@ -46,12 +80,9 @@ export default function StudentsPage() {
 
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold">Students</h1>
-          <p className="text-sm text-slate-500">{s.students.length} registered</p>
-        </div>
-        <Link href="/admin/students/new/" className="btn-primary !py-2.5"><UserPlus className="h-5 w-5" /> Create student</Link>
+      <div className="mb-6">
+        <h1 className="text-2xl font-extrabold">Students</h1>
+        <p className="text-sm text-slate-500">{s.students.length} signed up. Students create their own account by logging in with an OTP. You can enroll them in batches and reset their passwords.</p>
       </div>
 
       <div className="relative mb-4">
@@ -60,7 +91,7 @@ export default function StudentsPage() {
       </div>
 
       {s.error && <ErrorBox text={s.error} />}
-      {!s.error && list.length === 0 && <Empty title="No students found" text={s.students.length ? "Try a different search." : "Create your first student account."} />}
+      {!s.error && list.length === 0 && <Empty title="No students found" text={s.students.length ? "Try a different search." : "Students appear here after they log in for the first time."} />}
 
       <div className="space-y-3">
         {list.map((st) => {
@@ -70,10 +101,10 @@ export default function StudentsPage() {
           const isOpen = open === st.id;
           return (
             <div key={st.id} className="card !p-4">
-              <button onClick={() => { setOpen(isOpen ? null : st.id); setPick({ batch: "", until: "" }); setNote(""); }} className="flex w-full items-center justify-between gap-3 text-left">
+              <button onClick={() => { setOpen(isOpen ? null : st.id); setPick({ batch: "", until: "" }); setNote(""); setPwMsg(null); setPwDone(null); }} className="flex w-full items-center justify-between gap-3 text-left">
                 <div className="min-w-0">
-                  <p className="font-semibold text-navy-900">{st.full_name || "Unnamed"}</p>
-                  <p className="text-xs text-slate-500">+{st.phone} · {[st.class_level, st.exam_category].filter(Boolean).join(" · ")}</p>
+                  <p className="font-semibold text-navy-900">{st.full_name || "Not completed sign-up"}</p>
+                  <p className="text-xs text-slate-500">+{st.phone} · {[st.class_level, st.exam_category].filter(Boolean).join(" · ") || "No class yet"}</p>
                   <p className="mt-1 text-xs text-slate-500">{mine.filter((e) => e.status === "active").length} active batch(es)</p>
                 </div>
                 <ChevronDown className={`h-5 w-5 shrink-0 transition ${isOpen ? "rotate-180" : ""}`} />
@@ -124,6 +155,27 @@ export default function StudentsPage() {
                       </div>
                     )}
                   </div>
+
+                  <div className="rounded-xl bg-slate-50 p-3">
+                    <p className="mb-2 flex items-center gap-1 text-sm font-bold"><KeyRound className="h-4 w-4" /> Reset password</p>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input className={inputCls} placeholder="New password (8+ characters, letter and number)" value={pw[st.id] || ""} onChange={(e) => setPw((p) => ({ ...p, [st.id]: e.target.value }))} />
+                      <button type="button" onClick={() => setPw((p) => ({ ...p, [st.id]: genPassword() }))} className="btn-outline shrink-0 !px-3 !py-2 text-sm" aria-label="Generate password"><RefreshCw className="h-4 w-4" /></button>
+                      <button type="button" disabled={pwBusy === st.id} onClick={() => resetPassword(st)} className="btn-primary shrink-0 !py-2.5 text-sm disabled:opacity-60">
+                        {pwBusy === st.id ? <Loader2 className="h-4 w-4 animate-spin" /> : "Set password"}
+                      </button>
+                    </div>
+                    {pwMsg && <p className="mt-2 rounded-lg bg-red-50 p-2 text-sm text-red-700">{pwMsg.text}</p>}
+                    {pwDone && pwDone.id === st.id && (
+                      <div className="mt-2 rounded-lg bg-green-50 p-3 text-sm text-green-800">
+                        <p className="font-semibold">Password changed.</p>
+                        <p>Mobile: <b>{pwDone.phone}</b> · New password: <b>{pwDone.password}</b></p>
+                        <p className="text-xs">Shown only now. Copy it before leaving.</p>
+                        <button onClick={copyDetails} className="btn-outline mt-2 !px-3 !py-1.5 text-xs">{copied ? <><Check className="h-4 w-4" /> Copied</> : <><Copy className="h-4 w-4" /> Copy login details</>}</button>
+                      </div>
+                    )}
+                  </div>
+
                   {note && <p className="rounded-lg bg-slate-100 p-2 text-sm">{note}</p>}
                 </div>
               )}
@@ -133,4 +185,4 @@ export default function StudentsPage() {
       </div>
     </div>
   );
-                              }
+        }
