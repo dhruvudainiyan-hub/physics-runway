@@ -8,7 +8,7 @@ import { courses } from "@/lib/siteData";
 
 const inputCls = "w-full min-w-0 rounded-xl border border-slate-300 bg-white px-4 py-3 outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100";
 const classes = ["Class 10", "Class 11", "Class 12"];
-const exams = ["Board Exams"];
+const exams = ["Board exams"];
 const subjectList = ["Physics", "Science"];
 const empty = {
   full_name: "", phone: "", email: "", current_class: "", exam_category: "", course_id: "",
