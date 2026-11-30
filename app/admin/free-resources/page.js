@@ -88,7 +88,12 @@ export default function FreeResourcesAdmin() {
     load();
   }
 
-  const view = (path) => window.open(bucket().getPublicUrl(path).data.publicUrl, "_blank");
+  const view = async (path) => {
+    const w = window.open("", "_blank");
+    const { data, error } = await bucket().createSignedUrl(path, 60);
+    if (error || !data?.signedUrl) { if (w) w.close(); return setMsg({ ok: false, text: "Could not open the file." }); }
+    if (w) w.location.href = data.signedUrl;
+  };
   const parts = [...new Set(category.chapters.map((c) => c.part))];
 
   return (
