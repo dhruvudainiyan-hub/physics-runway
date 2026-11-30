@@ -136,7 +136,7 @@ export default function AdmissionsAdmin() {
                   </div>
 
                   {r.status === "admitted" && (
-                    <Link href="/admin/students/new/" className="btn-accent !py-2 text-sm"><UserPlus className="h-4 w-4" /> Create student account</Link>
+                    <Link href="/admin/students/" className="btn-accent !py-2 text-sm"><UserPlus className="h-4 w-4" /> Open Students to enroll</Link>
                   )}
                   {note && <p className="rounded-lg bg-slate-100 p-2">{note}</p>}
                   <button onClick={() => remove(r)} className="flex items-center gap-1 text-xs font-semibold text-red-600"><Trash2 className="h-4 w-4" /> Delete application</button>
