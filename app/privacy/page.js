@@ -3,7 +3,7 @@ import { site } from "@/lib/siteData";
 
 export const metadata = { title: "Privacy Policy | Physics Runway" };
 
-const UPDATED = "27 November 2026";
+const UPDATED = "30 November 2026";
 
 const sections = [
   {
@@ -40,6 +40,14 @@ const sections = [
     text: "Many of our students are under 18. We collect their information only for admission and teaching, and with the knowledge of a parent or guardian. We do not show advertising to students or track them for marketing. A parent or guardian can contact us at any time about their child's information.",
   },
   {
+    title: "Payments, OTP and downloads",
+    items: [
+      "We send a one-time password by SMS, through a messaging provider, to check your mobile number.",
+      "We record which free resources each mobile number has downloaded, so we can apply the free-download limit.",
+      "Online payments are handled by Razorpay. We do not see or store your card, UPI or bank details. We keep only the payment reference and amount.",
+    ],
+  },
+  {
     title: "How long we keep it",
     text: "We keep a student's information while they are enrolled and for a reasonable time afterwards. Admission enquiries and messages that do not lead to admission can be deleted on request.",
   },
@@ -51,7 +59,7 @@ const sections = [
     title: "Security",
     items: [
       "Study materials are available only to students enrolled in the matching batch.",
-      "Student accounts are created by the institute, and access can be removed at any time.",
+      "Students sign up with their own mobile number and a one-time password, and access to batch content is given only after enrolment. Access can be removed at any time.",
       "No website can be completely secure, so please keep your password private and tell us if you think someone else has used your account.",
     ],
   },
