@@ -10,7 +10,6 @@ import { useAuth } from "@/components/AuthProvider";
 
 const items = [
   { label: "Overview", href: "/admin/", Icon: LayoutDashboard },
-  { label: "Create Student", href: "/admin/students/new/", Icon: UserPlus },
   { label: "Students", href: "/admin/students/", Icon: Users },
   { label: "Batches", href: "/admin/batches/", Icon: Layers },
   { label: "Study Materials", href: "/admin/materials/", Icon: FileText },
