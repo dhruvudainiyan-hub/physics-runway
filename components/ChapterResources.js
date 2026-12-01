@@ -6,7 +6,7 @@ import { Download, FileText, Presentation, FileQuestion, FileCheck, Video, Chevr
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/components/AuthProvider";
 import { Loading, ErrorBox } from "@/components/DashUI";
-import { freeCategories, youtubeId, FREE_LIMIT, PRICE_PER_FILE } from "@/lib/freeResources";
+import { freeCategories, youtubeId, isFreeSample, PRICE_PER_FILE } from "@/lib/freeResources";
 import { setNext } from "@/lib/nextRedirect";
 
 const items = [
@@ -47,8 +47,6 @@ export default function ChapterResources({ category, chapter }) {
 
   const row = s.row;
   const vid = row?.video_url ? youtubeId(row.video_url) : "";
-  const freeUsed = unlocks.filter((u) => u.source === "free").length;
-  const left = Math.max(0, FREE_LIMIT - freeUsed);
   const isUnlocked = (kind) => unlocks.some((u) => u.category === category && u.chapter_slug === chapter && u.kind === kind);
   const here = `/free-resources/${category}/${chapter}/`;
 
@@ -57,16 +55,15 @@ export default function ChapterResources({ category, chapter }) {
     router.push("/login/");
   }
 
-  async function download(it) {
+  async function download(kind) {
     setMsg(null);
-    setBusyKind(it.kind);
-    const { data, error } = await supabase.rpc("unlock_resource", { p_category: category, p_chapter: chapter, p_kind: it.kind });
+    setBusyKind(kind);
+    const { data, error } = await supabase.rpc("unlock_resource", { p_category: category, p_chapter: chapter, p_kind: kind });
     if (error || !data) { setBusyKind(""); return setMsg({ ok: false, text: "Could not start the download. Please try again." }); }
     if (data.status === "login_required") { setBusyKind(""); return goLogin(); }
     if (data.status === "payment_required") {
       setBusyKind("");
-      await loadUnlocks();
-      return setMsg({ ok: false, text: `You have used your ${FREE_LIMIT} free downloads. Each extra file costs ₹${PRICE_PER_FILE}. Online payment is opening soon.` });
+      return setMsg({ ok: false, text: `This file costs ₹${PRICE_PER_FILE}. Online payment is opening soon.` });
     }
     if (data.status !== "ok" || !data.path) { setBusyKind(""); return setMsg({ ok: false, text: "This file is not available right now." }); }
 
@@ -103,13 +100,13 @@ export default function ChapterResources({ category, chapter }) {
       <div className="rounded-2xl border border-brand-100 bg-brand-50 p-4 text-sm text-navy-900">
         {!user ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p><b>Log in with your mobile number to download.</b> You get {FREE_LIMIT} files free.</p>
+            <p><b>Log in with your mobile number to download.</b> The Chapter 1 Notes of every category are free. All other files cost ₹{PRICE_PER_FILE} each.</p>
             <button onClick={goLogin} className="btn-primary !px-4 !py-2 text-sm">Log in</button>
           </div>
         ) : isAdmin ? (
-          <p>Admin view: downloads are unlimited and are not counted.</p>
+          <p>Admin view: all downloads are open.</p>
         ) : (
-          <p>Free downloads used: <b>{Math.min(freeUsed, FREE_LIMIT)} of {FREE_LIMIT}</b>. {left > 0 ? `${left} left.` : `Extra files cost ₹${PRICE_PER_FILE} each (online payment opening soon).`}</p>
+          <p>The Chapter 1 Notes of every category are free. All other files cost ₹{PRICE_PER_FILE} each (online payment opening soon).</p>
         )}
       </div>
 
@@ -118,15 +115,20 @@ export default function ChapterResources({ category, chapter }) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {items.map(({ kind, col, label, Icon }) => {
           const has = row?.[col];
+          const free = isFreeSample(category, chapter, kind);
           const unlocked = isUnlocked(kind);
-          const canGet = isAdmin || unlocked || left > 0;
+          const canGet = isAdmin || unlocked || free;
           return (
             <div key={kind} className="card flex items-center justify-between gap-3 !p-4">
               <div className="flex items-center gap-3">
                 <span className="rounded-xl bg-brand-50 p-2.5 text-brand-600"><Icon className="h-5 w-5" /></span>
                 <div>
                   <p className="font-semibold text-navy-900">{label}</p>
-                  {user && has && !isAdmin && unlocked && <p className="text-[11px] font-semibold text-green-700">Unlocked</p>}
+                  {has && (free
+                    ? <p className="text-[11px] font-bold text-green-700">FREE</p>
+                    : unlocked && !isAdmin
+                      ? <p className="text-[11px] font-semibold text-green-700">Unlocked</p>
+                      : <p className="text-[11px] font-semibold text-slate-500">₹{PRICE_PER_FILE}</p>)}
                 </div>
               </div>
               {!has ? (
@@ -134,7 +136,7 @@ export default function ChapterResources({ category, chapter }) {
               ) : !user ? (
                 <button onClick={goLogin} className="btn-outline !px-4 !py-2 text-sm"><Lock className="h-4 w-4" /> Login</button>
               ) : canGet ? (
-                <button onClick={() => download({ kind })} disabled={busyKind === kind} className="btn-primary !px-4 !py-2 text-sm disabled:opacity-60">
+                <button onClick={() => download(kind)} disabled={busyKind === kind} className="btn-primary !px-4 !py-2 text-sm disabled:opacity-60">
                   {busyKind === kind ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Download
                 </button>
               ) : (
@@ -151,4 +153,4 @@ export default function ChapterResources({ category, chapter }) {
       </div>
     </div>
   );
-          }
+}
