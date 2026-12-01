@@ -1,5 +1,5 @@
 import PolicyPage from "@/components/PolicyPage";
-import { FREE_LIMIT, PRICE_PER_FILE } from "@/lib/freeResources";
+import { PRICE_PER_FILE } from "@/lib/freeResources";
 
 export const metadata = { title: "Terms and Conditions | Physics Runway" };
 
@@ -17,8 +17,8 @@ const sections = [
   {
     title: "Free Resources",
     items: [
-      `Each mobile number can download ${FREE_LIMIT} different files free of charge.`,
-      `After that, each extra file costs ₹${PRICE_PER_FILE}. The price shown at checkout is the price you pay.`,
+      "After logging in, the Chapter 1 Notes of each category (Class 11, Class 12, JEE Mains and NEET) can be downloaded free of charge.",
+      `Every other file costs ₹${PRICE_PER_FILE}. The price shown at checkout is the price you pay.`,
       "A file you have already unlocked can be downloaded again at no extra cost.",
       "Videos on the website are shared through YouTube and follow YouTube's own terms.",
     ],
