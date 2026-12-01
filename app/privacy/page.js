@@ -43,7 +43,7 @@ const sections = [
     title: "Payments, OTP and downloads",
     items: [
       "We send a one-time password by SMS, through a messaging provider, to check your mobile number.",
-      "We record which free resources each mobile number has downloaded, so we can apply the free-download limit.",
+      "We record which files each mobile number has unlocked, so we can show them again without charging twice.",
       "Online payments are handled by Razorpay. We do not see or store your card, UPI or bank details. We keep only the payment reference and amount.",
     ],
   },
