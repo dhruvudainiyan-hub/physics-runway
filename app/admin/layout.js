@@ -3,8 +3,8 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import {
-  LayoutDashboard, UserPlus, Users, Layers, FileText, ClipboardList, Megaphone,
-  TrendingUp, Inbox, MessageSquare, Library, Pencil, LogOut, Loader2, ShieldAlert,
+  LayoutDashboard, Users, Layers, FileText, ClipboardList, Megaphone, TrendingUp,
+  Inbox, MessageSquare, Library, Pencil, ClipboardCheck, LogOut, Loader2, ShieldAlert,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 
@@ -14,6 +14,7 @@ const items = [
   { label: "Batches", href: "/admin/batches/", Icon: Layers },
   { label: "Study Materials", href: "/admin/materials/", Icon: FileText },
   { label: "Assignments", href: "/admin/assignments/", Icon: ClipboardList },
+  { label: "MCQ Tests", href: "/admin/tests/", Icon: ClipboardCheck },
   { label: "Announcements", href: "/admin/announcements/", Icon: Megaphone },
   { label: "Test Results", href: "/admin/results/", Icon: TrendingUp },
   { label: "Admissions", href: "/admin/admissions/", Icon: Inbox },
@@ -51,6 +52,7 @@ export default function AdminLayout({ children }) {
   const here = pathname.endsWith("/") ? pathname : pathname + "/";
   const logout = async () => { await signOut(); router.replace("/"); };
   const base = "flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-semibold transition";
+  const active = (href) => (href === "/admin/" ? here === href : here.startsWith(href));
 
   return (
     <div className="min-h-[80vh] bg-slate-100">
@@ -63,7 +65,7 @@ export default function AdminLayout({ children }) {
           <nav className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-2 lg:mx-0 lg:flex-col lg:overflow-visible lg:rounded-2xl lg:bg-navy-900 lg:p-3">
             {items.map(({ label, href, Icon }) => (
               <Link key={label} href={href}
-                className={`${base} ${here === href ? "bg-accent-500 text-navy-900 shadow" : "bg-white text-slate-700 hover:bg-brand-50 lg:bg-transparent lg:text-slate-200 lg:hover:bg-white/10"}`}>
+                className={`${base} ${active(href) ? "bg-accent-500 text-navy-900 shadow" : "bg-white text-slate-700 hover:bg-brand-50 lg:bg-transparent lg:text-slate-200 lg:hover:bg-white/10"}`}>
                 <Icon className="h-4 w-4" /> {label}
               </Link>
             ))}
