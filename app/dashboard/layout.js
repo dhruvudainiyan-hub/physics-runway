@@ -2,7 +2,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
-import { LayoutDashboard, BookOpen, FileText, ClipboardList, Megaphone, TrendingUp, User, Settings, Library, LogOut, Loader2 } from "lucide-react";
+import { LayoutDashboard, BookOpen, FileText, ClipboardList, ClipboardCheck, Megaphone, TrendingUp, User, Settings, Library, LogOut, Loader2 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { takeNext } from "@/lib/nextRedirect";
 
@@ -11,6 +11,7 @@ const items = [
   { label: "My Courses", href: "/dashboard/courses/", Icon: BookOpen },
   { label: "Study Materials", href: "/dashboard/materials/", Icon: FileText },
   { label: "Assignments", href: "/dashboard/assignments/", Icon: ClipboardList },
+  { label: "MCQ Tests", href: "/dashboard/tests/", Icon: ClipboardCheck },
   { label: "Announcements", href: "/dashboard/announcements/", Icon: Megaphone },
   { label: "My Progress", href: "/dashboard/progress/", Icon: TrendingUp },
   { label: "Free Resources", href: "/free-resources/", Icon: Library },
@@ -40,6 +41,7 @@ export default function DashboardLayout({ children }) {
   }
 
   const here = pathname.endsWith("/") ? pathname : pathname + "/";
+  const isActive = (href) => (href === "/dashboard/" ? here === href : here.startsWith(href));
   const logout = async () => { await signOut(); router.replace("/"); };
   const linkCls = (active) =>
     `flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
@@ -56,7 +58,7 @@ export default function DashboardLayout({ children }) {
           </div>
           <nav className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-2 lg:mx-0 lg:flex-col lg:overflow-visible lg:rounded-2xl lg:bg-white lg:p-3 lg:shadow-sm">
             {items.map(({ label, href, Icon }) => (
-              <Link key={href} href={href} className={linkCls(here === href)}>
+              <Link key={href} href={href} className={linkCls(isActive(href))}>
                 <Icon className="h-4 w-4" /> {label}
               </Link>
             ))}
