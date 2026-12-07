@@ -2,11 +2,12 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Clock, ListChecks, Loader2 } from "lucide-react";
+import { Clock, ListChecks, Loader2, CalendarClock } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { Loading, Empty, ErrorBox, PageTitle, fmtDate } from "@/components/DashUI";
 
 const GRACE_MS = 60000;
+const whenText = (iso) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 export default function TestsPage() {
   const router = useRouter();
@@ -28,7 +29,6 @@ export default function TestsPage() {
     if (t.error || c.error || a.error) return setS((x) => ({ ...x, loading: false, error: "Could not load your tests. Please refresh." }));
 
     let attempts = a.data || [];
-    // Finish any attempt whose time has already run out
     const overdue = attempts.filter((x) => x.status === "in_progress" && Date.now() > Date.parse(x.deadline) + GRACE_MS);
     if (overdue.length) {
       await Promise.all(overdue.map((x) => supabase.rpc("submit_attempt", { p_attempt_id: x.id, p_answers: {} })));
@@ -50,6 +50,7 @@ export default function TestsPage() {
     if (error || !data) return setMsg("Could not start the test. Please try again.");
     if (data.status === "ok") return router.push(`/take-test/?attempt=${data.attempt_id}`);
     const text = {
+      closed: "This test has closed.",
       no_attempts_left: "You have used all your attempts for this test.",
       not_allowed: "This test is not open to you.",
       not_found: "This test is not available any more.",
@@ -74,11 +75,15 @@ export default function TestsPage() {
           const mine = s.attempts.filter((a) => a.test_id === t.id);
           const done = mine.filter((a) => a.status === "submitted");
           const active = mine.find((a) => a.status === "in_progress" && Date.now() <= Date.parse(a.deadline) + GRACE_MS);
-          const canStart = Boolean(active) || mine.length < t.max_attempts;
+          const closed = Boolean(t.closes_at) && Date.now() >= Date.parse(t.closes_at);
+          const canStart = Boolean(active) || (!closed && mine.length < t.max_attempts);
           const n = s.counts[t.id] || 0;
           return (
             <div key={t.id} className="card !p-4">
-              <p className="font-semibold text-navy-900">{t.title}</p>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <p className="font-semibold text-navy-900">{t.title}</p>
+                {closed && <span className="rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-700">Closed</span>}
+              </div>
               {t.description && <p className="mt-1 text-sm text-slate-600">{t.description}</p>}
               <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
                 <span className="flex items-center gap-1"><ListChecks className="h-4 w-4" />{n} questions</span>
@@ -86,12 +91,18 @@ export default function TestsPage() {
                 <span>+{t.marks_correct} correct · −{t.marks_wrong} wrong</span>
                 <span>Attempts: {mine.length} of {t.max_attempts}</span>
               </p>
+              {t.closes_at && !closed && (
+                <p className="mt-2 flex items-center gap-1 text-xs font-semibold text-amber-700"><CalendarClock className="h-4 w-4" /> Closes {whenText(t.closes_at)}</p>
+              )}
+              {closed && <p className="mt-2 text-xs text-slate-500">This test closed on {whenText(t.closes_at)}.</p>}
 
               <div className="mt-3">
                 {canStart ? (
                   <button onClick={() => start(t)} disabled={busyId === t.id} className="btn-primary !px-5 !py-2 text-sm disabled:opacity-60">
                     {busyId === t.id ? <Loader2 className="h-4 w-4 animate-spin" /> : active ? "Resume test" : mine.length > 0 ? "Retake test" : "Start test"}
                   </button>
+                ) : closed ? (
+                  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-500">No longer available</span>
                 ) : (
                   <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-500">No attempts left</span>
                 )}
@@ -116,4 +127,4 @@ export default function TestsPage() {
       </div>
     </div>
   );
-                }
+        }
