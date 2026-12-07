@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowLeft, Plus, Trash2, Pencil, ArrowUp, ArrowDown, Loader2, Upload, X, ListPlus } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import TestSettingsForm from "@/components/TestSettingsForm";
+import ClosingPanel from "@/components/ClosingPanel";
 import { Loading, ErrorBox } from "@/components/DashUI";
 
 const inputCls = "w-full min-w-0 rounded-xl border border-slate-300 bg-white px-4 py-3 outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100";
@@ -265,9 +266,15 @@ export default function EditTestPage() {
 
   async function togglePublish() {
     setMsg(null);
-    if (!s.test.is_published && s.questions.length === 0) return setMsg({ ok: false, text: "Add at least one question before publishing." });
-    const { error } = await supabase.from("tests").update({ is_published: !s.test.is_published }).eq("id", id);
-    if (error) return setMsg({ ok: false, text: "Could not change the status." });
+    if (s.test.is_published) {
+      const { error } = await supabase.from("tests").update({ is_published: false }).eq("id", id);
+      if (error) return setMsg({ ok: false, text: "Could not unpublish the test." });
+    } else {
+      const { data, error } = await supabase.rpc("publish_test", { p_test_id: id });
+      if (error || !data) return setMsg({ ok: false, text: "Could not publish the test." });
+      if (data.status === "no_questions") return setMsg({ ok: false, text: "Add at least one question before publishing." });
+      if (data.status !== "ok") return setMsg({ ok: false, text: "Could not publish the test." });
+    }
     load(id);
   }
 
@@ -298,6 +305,8 @@ export default function EditTestPage() {
       </div>
 
       {msg && <p className={`mb-4 rounded-lg p-3 text-sm ${msg.ok ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>{msg.text}</p>}
+
+      {t.is_published && <ClosingPanel test={t} onChanged={() => load(id)} />}
 
       <details className="card mb-6">
         <summary className="cursor-pointer text-lg font-bold">Test settings</summary>
@@ -350,4 +359,4 @@ export default function EditTestPage() {
       </div>
     </div>
   );
-    }
+  }
