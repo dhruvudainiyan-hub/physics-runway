@@ -7,6 +7,15 @@ import { supabase } from "@/lib/supabase";
 import TestSettingsForm from "@/components/TestSettingsForm";
 import { Loading, Empty, ErrorBox } from "@/components/DashUI";
 
+const whenText = (iso) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+function statusChip(t) {
+  if (!t.is_published) return { text: "Draft", cls: "bg-slate-100 text-slate-500" };
+  if (t.closes_at && Date.now() >= Date.parse(t.closes_at)) return { text: `Closed ${whenText(t.closes_at)}`, cls: "bg-red-50 text-red-700" };
+  if (t.closes_at) return { text: `Published · closes ${whenText(t.closes_at)}`, cls: "bg-amber-50 text-amber-800" };
+  return { text: "Published · no closing time", cls: "bg-green-50 text-green-700" };
+}
+
 export default function TestsAdmin() {
   const router = useRouter();
   const [s, setS] = useState({ loading: true, error: "", tests: [], batches: [], qCount: {}, aCount: {} });
@@ -36,9 +45,15 @@ export default function TestsAdmin() {
 
   async function togglePublish(t) {
     setMsg(null);
-    if (!t.is_published && !(s.qCount[t.id] > 0)) return setMsg("Add at least one question before publishing.");
-    const { error } = await supabase.from("tests").update({ is_published: !t.is_published }).eq("id", t.id);
-    if (error) return setMsg("Could not change the status. Please try again.");
+    if (t.is_published) {
+      const { error } = await supabase.from("tests").update({ is_published: false }).eq("id", t.id);
+      if (error) return setMsg("Could not unpublish the test. Please try again.");
+    } else {
+      const { data, error } = await supabase.rpc("publish_test", { p_test_id: t.id });
+      if (error || !data) return setMsg("Could not publish the test. Please try again.");
+      if (data.status === "no_questions") return setMsg("Add at least one question before publishing.");
+      if (data.status !== "ok") return setMsg("Could not publish the test. Please try again.");
+    }
     load();
   }
 
@@ -80,30 +95,33 @@ export default function TestsAdmin() {
       {!s.error && s.tests.length === 0 && <Empty title="No tests yet" text="Tap New test to create your first one." />}
 
       <div className="space-y-3">
-        {s.tests.map((t) => (
-          <div key={t.id} className="card !p-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="font-semibold text-navy-900">{t.title}</p>
-                <p className="text-xs text-slate-500">
-                  {(s.qCount[t.id] || 0)} questions · {t.duration_minutes} min · +{t.marks_correct} / −{t.marks_wrong} · {t.batch_id ? `${batchName(t.batch_id) || "Batch"} only` : "All logged-in students"}
-                </p>
-                <p className="mt-1 text-xs">
-                  <span className={`rounded-full px-2 py-0.5 font-semibold ${t.is_published ? "bg-green-50 text-green-700" : "bg-slate-100 text-slate-500"}`}>{t.is_published ? "Published" : "Draft"}</span>
-                  <span className="ml-2 text-slate-500">{s.aCount[t.id] || 0} attempt(s)</span>
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Link href={`/admin/tests/edit/?id=${t.id}`} className="btn-outline !px-3 !py-2 text-sm"><Pencil className="h-4 w-4" /> Questions</Link>
-                <button onClick={() => togglePublish(t)} className="btn-outline !px-3 !py-2 text-sm">
-                  {t.is_published ? <><EyeOff className="h-4 w-4" /> Unpublish</> : <><Eye className="h-4 w-4" /> Publish</>}
-                </button>
-                <button onClick={() => remove(t)} className="rounded-xl border-2 border-red-200 px-3 py-2 text-red-600 hover:bg-red-50" aria-label="Delete"><Trash2 className="h-4 w-4" /></button>
+        {s.tests.map((t) => {
+          const chip = statusChip(t);
+          return (
+            <div key={t.id} className="card !p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold text-navy-900">{t.title}</p>
+                  <p className="text-xs text-slate-500">
+                    {(s.qCount[t.id] || 0)} questions · {t.duration_minutes} min · +{t.marks_correct} / −{t.marks_wrong} · {t.batch_id ? `${batchName(t.batch_id) || "Batch"} only` : "All logged-in students"}
+                  </p>
+                  <p className="mt-1 text-xs">
+                    <span className={`rounded-full px-2 py-0.5 font-semibold ${chip.cls}`}>{chip.text}</span>
+                    <span className="ml-2 text-slate-500">{s.aCount[t.id] || 0} attempt(s)</span>
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Link href={`/admin/tests/edit/?id=${t.id}`} className="btn-outline !px-3 !py-2 text-sm"><Pencil className="h-4 w-4" /> Questions</Link>
+                  <button onClick={() => togglePublish(t)} className="btn-outline !px-3 !py-2 text-sm">
+                    {t.is_published ? <><EyeOff className="h-4 w-4" /> Unpublish</> : <><Eye className="h-4 w-4" /> Publish</>}
+                  </button>
+                  <button onClick={() => remove(t)} className="rounded-xl border-2 border-red-200 px-3 py-2 text-red-600 hover:bg-red-50" aria-label="Delete"><Trash2 className="h-4 w-4" /></button>
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
-    }
+        }
