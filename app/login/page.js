@@ -6,16 +6,22 @@ import { LockKeyhole, Eye, EyeOff, Loader2, ArrowLeft } from "lucide-react";
 import { supabase, supabaseReady } from "@/lib/supabase";
 import { useAuth } from "@/components/AuthProvider";
 
-function friendly(err, action) {
+function passwordError(err) {
   const m = (err?.message || "").toLowerCase();
   if (m.includes("invalid login") || m.includes("invalid credentials"))
     return "Mobile number or password is incorrect. No password yet? Log in with OTP instead.";
   if (m.includes("rate") || m.includes("too many") || m.includes("security purposes"))
     return "Too many attempts. Please wait a minute and try again.";
-  if (m.includes("expired") || m.includes("invalid") || m.includes("token"))
-    return "That code is incorrect or has expired. Check it or request a new one.";
   if (m.includes("fetch") || m.includes("network")) return "Network problem. Check your internet and try again.";
-  return action === "send" ? "Could not send the OTP. Please try again." : "Something went wrong. Please try again.";
+  return "Something went wrong. Please try again.";
+}
+
+async function functionError(err, fallback) {
+  try {
+    const j = await err.context.json();
+    if (j?.error) return j.error;
+  } catch {}
+  return fallback;
 }
 
 const inputCls =
@@ -27,6 +33,7 @@ export default function LoginPage() {
   const [mode, setMode] = useState("otp");
   const [step, setStep] = useState("phone");
   const [phone, setPhone] = useState("");
+  const [requestId, setRequestId] = useState("");
   const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
@@ -44,7 +51,6 @@ export default function LoginPage() {
     return () => clearTimeout(t);
   }, [cooldown]);
 
-  const fullPhone = `+91${phone}`;
   const switchMode = (m) => { setMode(m); setStep("phone"); setError(""); setOtp(""); };
 
   function phoneProblem() {
@@ -59,9 +65,11 @@ export default function LoginPage() {
     const p = phoneProblem();
     if (p) return setError(p);
     setBusy(true);
-    const { error: err } = await supabase.auth.signInWithOtp({ phone: fullPhone, options: { shouldCreateUser: true } });
+    const { data, error: err } = await supabase.functions.invoke("otp-send", { body: { phone } });
     setBusy(false);
-    if (err) return setError(friendly(err, "send"));
+    if (err) return setError(await functionError(err, "Could not send the code. Please try again."));
+    if (!data?.request_id) return setError("Could not send the code. Please try again.");
+    setRequestId(data.request_id);
     setStep("code");
     setOtp("");
     setCooldown(30);
@@ -70,10 +78,14 @@ export default function LoginPage() {
   async function verifyOtp(e) {
     e.preventDefault();
     setError("");
-    if (!/^\d{6}$/.test(otp)) return setError("Enter the 6-digit code.");
+    if (!/^\d{4,8}$/.test(otp)) return setError("Enter the code you received.");
     setBusy(true);
-    const { error: err } = await supabase.auth.verifyOtp({ phone: fullPhone, token: otp, type: "sms" });
-    if (err) { setBusy(false); return setError(friendly(err, "verify")); }
+    const { data, error: err } = await supabase.functions.invoke("otp-verify", { body: { request_id: requestId, code: otp } });
+    if (err) { setBusy(false); return setError(await functionError(err, "Could not check the code. Please try again.")); }
+    if (!data?.token_hash) { setBusy(false); return setError("Could not sign you in. Please try again."); }
+    const { error: vErr } = await supabase.auth.verifyOtp({ token_hash: data.token_hash, type: "email" });
+    if (vErr) { setBusy(false); return setError("Could not sign you in. Please try again."); }
+    // Success: the page moves on automatically once the session loads.
   }
 
   async function passwordLogin(e) {
@@ -83,8 +95,8 @@ export default function LoginPage() {
     if (p) return setError(p);
     if (!password) return setError("Enter your password.");
     setBusy(true);
-    const { error: err } = await supabase.auth.signInWithPassword({ phone: fullPhone, password });
-    if (err) { setBusy(false); setError(friendly(err, "login")); }
+    const { error: err } = await supabase.auth.signInWithPassword({ phone: `+91${phone}`, password });
+    if (err) { setBusy(false); setError(passwordError(err)); }
   }
 
   return (
@@ -121,16 +133,16 @@ export default function LoginPage() {
             <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-60">
               {busy ? <><Loader2 className="h-5 w-5 animate-spin" /> Sending…</> : "Send OTP"}
             </button>
-            <p className="text-center text-xs text-slate-500">We will text you a 6-digit code. Your account is created automatically the first time.</p>
+            <p className="text-center text-xs text-slate-500">We will text you a code. Your account is created automatically the first time.</p>
           </form>
         )}
 
         {mode === "otp" && step === "code" && (
           <form onSubmit={verifyOtp} className="space-y-4">
             <p className="text-sm text-slate-600">Code sent to <b>+91 {phone}</b></p>
-            <input className={`${inputCls} text-center tracking-[0.5em]`} inputMode="numeric" maxLength={6} placeholder="••••••"
+            <input className={`${inputCls} text-center tracking-[0.5em]`} inputMode="numeric" maxLength={8} placeholder="••••••"
               value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} autoFocus autoComplete="one-time-code" />
-            <p className="text-xs text-slate-500">The code expires after 5 minutes.</p>
+            <p className="text-xs text-slate-500">The code is valid for a few minutes.</p>
             {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
             <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-60">
               {busy ? <><Loader2 className="h-5 w-5 animate-spin" /> Verifying…</> : "Verify and continue"}
