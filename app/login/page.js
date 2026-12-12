@@ -213,7 +213,6 @@ export default function LoginPage() {
           By continuing you agree to our <Link href="/privacy/" className="font-semibold text-brand-600">Privacy Policy</Link>.
         </p>
       </div>
-    </div>
-  </main>
+    </main>
   );
 }
