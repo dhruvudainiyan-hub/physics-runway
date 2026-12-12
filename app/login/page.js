@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { LockKeyhole, Eye, EyeOff, Loader2, ArrowLeft } from "lucide-react";
 import { supabase, supabaseReady } from "@/lib/supabase";
 import { useAuth } from "@/components/AuthProvider";
+import Turnstile from "@/components/Turnstile";
+import { TURNSTILE_SITE_KEY, captchaOn } from "@/lib/turnstile";
 
 function passwordError(err) {
   const m = (err?.message || "").toLowerCase();
@@ -19,9 +21,9 @@ function passwordError(err) {
 async function functionError(err, fallback) {
   try {
     const j = await err.context.json();
-    if (j?.error) return j.error;
+    if (j?.error) return { text: j.error, code: j.code || "" };
   } catch {}
-  return fallback;
+  return { text: fallback, code: "E_NETWORK" };
 }
 
 const inputCls =
@@ -38,8 +40,11 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(null); // { text, code }
   const [cooldown, setCooldown] = useState(0);
+  const [captcha, setCaptcha] = useState("");
+  const [captchaKey, setCaptchaKey] = useState(0);
+  const [captchaTrouble, setCaptchaTrouble] = useState(false);
 
   useEffect(() => {
     if (!loading && user) router.replace("/dashboard/");
@@ -51,7 +56,8 @@ export default function LoginPage() {
     return () => clearTimeout(t);
   }, [cooldown]);
 
-  const switchMode = (m) => { setMode(m); setStep("phone"); setError(""); setOtp(""); };
+  const fail = (text, code = "") => setError({ text, code });
+  const switchMode = (m) => { setMode(m); setStep("phone"); setError(null); setOtp(""); };
 
   function phoneProblem() {
     if (!supabaseReady) return "The website is not connected to the database yet.";
@@ -61,14 +67,17 @@ export default function LoginPage() {
 
   async function sendOtp(e) {
     e?.preventDefault();
-    setError("");
+    setError(null);
     const p = phoneProblem();
-    if (p) return setError(p);
+    if (p) return fail(p);
+    if (captchaOn && !captcha) return fail(captchaTrouble ? "The security check could not load. Refresh the page and try again." : "Please wait for the security check to finish, then try again.");
     setBusy(true);
-    const { data, error: err } = await supabase.functions.invoke("otp-send", { body: { phone } });
+    const { data, error: err } = await supabase.functions.invoke("otp-send", { body: { phone, captcha } });
     setBusy(false);
-    if (err) return setError(await functionError(err, "Could not send the code. Please try again."));
-    if (!data?.request_id) return setError("Could not send the code. Please try again.");
+    setCaptcha("");
+    setCaptchaKey((k) => k + 1);
+    if (err) { const f = await functionError(err, "Could not send the code. Please try again."); return fail(f.text, f.code); }
+    if (!data?.request_id) return fail("Could not send the code. Please try again.", "E_EMPTY");
     setRequestId(data.request_id);
     setStep("code");
     setOtp("");
@@ -77,27 +86,34 @@ export default function LoginPage() {
 
   async function verifyOtp(e) {
     e.preventDefault();
-    setError("");
-    if (!/^\d{4,8}$/.test(otp)) return setError("Enter the code you received.");
+    setError(null);
+    if (!/^\d{4,8}$/.test(otp)) return fail("Enter the code you received.");
     setBusy(true);
     const { data, error: err } = await supabase.functions.invoke("otp-verify", { body: { request_id: requestId, code: otp } });
-    if (err) { setBusy(false); return setError(await functionError(err, "Could not check the code. Please try again.")); }
-    if (!data?.token_hash) { setBusy(false); return setError("Could not sign you in. Please try again."); }
+    if (err) { setBusy(false); const f = await functionError(err, "Could not check the code. Please try again."); return fail(f.text, f.code); }
+    if (!data?.token_hash) { setBusy(false); return fail("Could not sign you in. Please try again.", "E_EMPTY"); }
     const { error: vErr } = await supabase.auth.verifyOtp({ token_hash: data.token_hash, type: "email" });
-    if (vErr) { setBusy(false); return setError("Could not sign you in. Please try again."); }
-    // Success: the page moves on automatically once the session loads.
+    if (vErr) { setBusy(false); return fail("Could not sign you in. Please try again.", "E_SESSION"); }
   }
 
   async function passwordLogin(e) {
     e.preventDefault();
-    setError("");
+    setError(null);
     const p = phoneProblem();
-    if (p) return setError(p);
-    if (!password) return setError("Enter your password.");
+    if (p) return fail(p);
+    if (!password) return fail("Enter your password.");
     setBusy(true);
     const { error: err } = await supabase.auth.signInWithPassword({ phone: `+91${phone}`, password });
-    if (err) { setBusy(false); setError(passwordError(err)); }
+    if (err) { setBusy(false); fail(passwordError(err)); }
   }
+
+  const ErrorBox = () =>
+    error ? (
+      <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+        {error.text}
+        {error.code && <span className="mt-1 block text-[11px] text-red-400">Reference: {error.code}</span>}
+      </p>
+    ) : null;
 
   return (
     <main className="flex min-h-[80vh] items-center justify-center bg-gradient-to-br from-brand-50 to-white px-4 py-12">
@@ -119,6 +135,12 @@ export default function LoginPage() {
           ))}
         </div>
 
+        {mode === "otp" && captchaOn && (
+          <div className="mb-4 flex justify-center">
+            <Turnstile siteKey={TURNSTILE_SITE_KEY} onToken={setCaptcha} onProblem={() => setCaptchaTrouble(true)} resetKey={captchaKey} />
+          </div>
+        )}
+
         {mode === "otp" && step === "phone" && (
           <form onSubmit={sendOtp} className="space-y-4">
             <div>
@@ -129,7 +151,7 @@ export default function LoginPage() {
                   value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))} />
               </div>
             </div>
-            {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+            <ErrorBox />
             <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-60">
               {busy ? <><Loader2 className="h-5 w-5 animate-spin" /> Sending…</> : "Send OTP"}
             </button>
@@ -142,13 +164,13 @@ export default function LoginPage() {
             <p className="text-sm text-slate-600">Code sent to <b>+91 {phone}</b></p>
             <input className={`${inputCls} text-center tracking-[0.5em]`} inputMode="numeric" maxLength={8} placeholder="••••••"
               value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} autoFocus autoComplete="one-time-code" />
-            <p className="text-xs text-slate-500">The code is valid for a few minutes.</p>
-            {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+            <p className="text-xs text-slate-500">The code is valid for a short time. Enter it quickly.</p>
+            <ErrorBox />
             <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-60">
               {busy ? <><Loader2 className="h-5 w-5 animate-spin" /> Verifying…</> : "Verify and continue"}
             </button>
             <div className="flex items-center justify-between text-sm">
-              <button type="button" onClick={() => { setStep("phone"); setError(""); }} className="flex items-center gap-1 font-semibold text-slate-600">
+              <button type="button" onClick={() => { setStep("phone"); setError(null); }} className="flex items-center gap-1 font-semibold text-slate-600">
                 <ArrowLeft className="h-4 w-4" /> Change number
               </button>
               <button type="button" disabled={cooldown > 0 || busy} onClick={sendOtp} className="font-semibold text-brand-600 disabled:text-slate-400">
@@ -179,7 +201,7 @@ export default function LoginPage() {
                 </button>
               </div>
             </div>
-            {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+            <ErrorBox />
             <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-60">
               {busy ? <><Loader2 className="h-5 w-5 animate-spin" /> Logging in…</> : "Login"}
             </button>
@@ -191,6 +213,7 @@ export default function LoginPage() {
           By continuing you agree to our <Link href="/privacy/" className="font-semibold text-brand-600">Privacy Policy</Link>.
         </p>
       </div>
-    </main>
+    </div>
+  </main>
   );
 }
